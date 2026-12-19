@@ -57,6 +57,16 @@ export async function GET(
     )
     .all(id);
 
+  const missionLogs = db
+    .prepare(
+      `SELECT ml.id, ml.mission_id, ml.student_id, ml.memo, ml.completed_at,
+              mi.title AS mission_title, mi.day_label
+       FROM mission_logs ml
+       JOIN missions mi ON mi.id = ml.mission_id
+       WHERE mi.room_id = ?`
+    )
+    .all(id);
+
   const messages = db
     .prepare(
       `SELECT msg.id, msg.direction, msg.content, msg.is_flagged, msg.is_deleted, msg.created_at,
@@ -89,6 +99,7 @@ export async function GET(
     forbiddenPairs,
     matches,
     missions,
+    missionLogs,
     messages,
   });
 }

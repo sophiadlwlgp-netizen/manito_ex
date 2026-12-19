@@ -23,6 +23,7 @@ import {
   ExternalLink,
   Printer,
   Tag,
+  ClipboardCheck,
 } from "lucide-react";
 
 interface Student {
@@ -77,12 +78,36 @@ interface MessageItem {
   is_flagged: number;
   is_deleted: number;
   created_at: string;
+  sender_id: string;
   sender_no: number;
   sender_name: string;
   sender_nickname: string | null;
+  receiver_id: string;
   receiver_no: number;
   receiver_name: string;
   receiver_nickname: string | null;
+}
+
+interface MissionLogItem {
+  id: string;
+  mission_id: string;
+  student_id: string;
+  memo: string;
+  completed_at: string;
+  mission_title: string;
+  day_label: string;
+}
+
+function getTodayKst(): string {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return kst.toISOString().slice(0, 10);
+}
+
+function toKstDate(iso: string): string {
+  const d = new Date(iso);
+  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  return kst.toISOString().slice(0, 10);
 }
 
 interface RoomData {
@@ -99,7 +124,7 @@ interface RoomData {
   reveal_at: string | null;
 }
 
-type TabKey = "students" | "roles" | "matching" | "qr" | "missions" | "messages";
+type TabKey = "students" | "status" | "roles" | "matching" | "qr" | "missions" | "messages";
 
 export default function TeacherManagePage() {
   const params = useParams<{ id: string }>();
@@ -116,7 +141,9 @@ export default function TeacherManagePage() {
   const [forbiddenPairs, setForbiddenPairs] = useState<ForbiddenPair[]>([]);
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [missions, setMissions] = useState<MissionItem[]>([]);
+  const [missionLogs, setMissionLogs] = useState<MissionLogItem[]>([]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [statusDate, setStatusDate] = useState<string>(getTodayKst());
   const [loading, setLoading] = useState(true);
 
   // Forms
@@ -164,6 +191,7 @@ export default function TeacherManagePage() {
         setForbiddenPairs(data.forbiddenPairs ?? []);
         setMatches(data.matches ?? []);
         setMissions(data.missions ?? []);
+        setMissionLogs(data.missionLogs ?? []);
         setMessages(data.messages ?? []);
       } finally {
         setLoading(false);
@@ -487,6 +515,7 @@ export default function TeacherManagePage() {
           {(
             [
               { key: "students", label: `학생 명단 (${activeStudents.length})`, icon: Users },
+              { key: "status", label: "날짜별 참여 현황", icon: ClipboardCheck },
               { key: "roles", label: "역할 이름 설정", icon: Tag },
               { key: "matching", label: "매칭 & 제외 설정", icon: Shuffle },
               { key: "qr", label: "QR & 입장 안내", icon: QrCode },
@@ -647,6 +676,177 @@ export default function TeacherManagePage() {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Tab: Daily Status Overview */}
+        {tab === "status" && (
+          <div className="mt-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  전체 학생 날짜별 활동 현황
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  날짜를 선택해 학생들이 당일 쪽지를 보냈는지, 미션을 수행
+                  체크했는지 한눈에 확인하세요.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={statusDate}
+                  onChange={(e) => setStatusDate(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-semibold text-slate-800"
+                />
+                <button
+                  onClick={() => loadRoom(adminPin)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  새로고침
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const dateMsgs = messages.filter(
+                (m) => m.is_deleted === 0 && toKstDate(m.created_at) === statusDate
+              );
+              const dateLogs = missionLogs.filter(
+                (l) => toKstDate(l.completed_at) === statusDate
+              );
+              const msgSentStudentCount = activeStudents.filter((s) =>
+                dateMsgs.some((m) => m.sender_id === s.id)
+              ).length;
+              const missionDoneStudentCount = activeStudents.filter((s) =>
+                dateLogs.some((l) => l.student_id === s.id)
+              ).length;
+
+              return (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                      <p className="text-xs font-semibold text-slate-500">
+                        전체 활성 학생
+                      </p>
+                      <p className="mt-1 text-2xl font-black text-slate-900">
+                        {activeStudents.length}명
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm">
+                      <p className="text-xs font-semibold text-indigo-600">
+                        {statusDate} 쪽지 작성 학생
+                      </p>
+                      <p className="mt-1 text-2xl font-black text-indigo-700">
+                        {msgSentStudentCount} / {activeStudents.length}명
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
+                      <p className="text-xs font-semibold text-emerald-600">
+                        {statusDate} 미션 수행 학생
+                      </p>
+                      <p className="mt-1 text-2xl font-black text-emerald-700">
+                        {missionDoneStudentCount} / {activeStudents.length}명
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-xs text-slate-500">
+                            <th className="py-2.5 pr-3">번호</th>
+                            <th className="py-2.5 pr-3">학생 (별명)</th>
+                            <th className="py-2.5 pr-3">오늘 쪽지 작성</th>
+                            <th className="py-2.5 pr-3">오늘 미션 수행</th>
+                            <th className="py-2.5 pr-3">전체 누적</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {activeStudents.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={5}
+                                className="py-8 text-center text-xs text-slate-400"
+                              >
+                                등록된 활성 학생이 없습니다.
+                              </td>
+                            </tr>
+                          ) : (
+                            activeStudents.map((s) => {
+                              const myDateMsgs = dateMsgs.filter(
+                                (m) => m.sender_id === s.id
+                              );
+                              const myDateLogs = dateLogs.filter(
+                                (l) => l.student_id === s.id
+                              );
+                              const totalMsgs = messages.filter(
+                                (m) => m.is_deleted === 0 && m.sender_id === s.id
+                              ).length;
+                              const totalLogs = missionLogs.filter(
+                                (l) => l.student_id === s.id
+                              ).length;
+
+                              return (
+                                <tr key={s.id}>
+                                  <td className="py-3 pr-3 font-semibold text-slate-700">
+                                    {s.student_no}
+                                  </td>
+                                  <td className="py-3 pr-3">
+                                    <span className="font-bold text-slate-900">
+                                      {s.name}
+                                    </span>
+                                    {s.nickname && (
+                                      <span className="ml-1.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                                        {s.nickname}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 pr-3">
+                                    {myDateMsgs.length > 0 ? (
+                                      <span className="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                                        보냄 ({myDateMsgs.length}통)
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
+                                        미작성
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 pr-3">
+                                    {myDateLogs.length > 0 ? (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                                          완료 ({myDateLogs.length}개)
+                                        </span>
+                                        <span className="text-xs text-slate-500">
+                                          {myDateLogs
+                                            .map((l) => l.day_label)
+                                            .join(", ")}
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
+                                        미수행
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 pr-3 text-xs text-slate-500">
+                                    쪽지 {totalMsgs} · 미션 {totalLogs}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         )}
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateManittoMatching } from "./matching.ts";
-import { validateNickname, moderateMessage, parseStudentRoster } from "./validation.ts";
+import { validateNickname, moderateMessage, parseStudentRoster, checkKoreanSpelling } from "./validation.ts";
 
 test("SINGLE_CYCLE forms one complete Hamiltonian cycle with no self-matches", () => {
   const ids = ["s1", "s2", "s3", "s4", "s5", "s6"];
@@ -76,4 +76,10 @@ test("parseStudentRoster parses tab/comma/plain lines", () => {
     { studentNo: 2, name: "이서연" },
     { studentNo: 3, name: "박도윤" },
   ]);
+});
+
+test("checkKoreanSpelling suggests fixes for common spelling mistakes", () => {
+  const res = checkKoreanSpelling("몇일 뒤에 꼭 갈께! 감기 낳으면 되요.");
+  assert.ok(res.suggestions.length >= 3);
+  assert.equal(res.correctedText, "며칠 뒤에 꼭 갈게! 감기 낫으면 돼요.");
 });

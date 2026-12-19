@@ -5,19 +5,19 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   Eye,
-  EyeOff,
   Send,
   CheckCircle2,
   Circle,
   Sparkles,
-  HeartHandshake,
   ShieldAlert,
   LogOut,
   ArrowLeft,
   RefreshCw,
-  Lock,
+  Pencil,
+  Wand2,
+  EyeOff,
 } from "lucide-react";
-import { validateNickname } from "@/lib/validation";
+import { checkKoreanSpelling, validateNickname } from "@/lib/validation";
 
 interface PublicStudent {
   id: string;
@@ -38,7 +38,6 @@ interface PlaySession {
     giver_role_name: string;
     receiver_role_name: string;
   };
-  canViewReceived: boolean;
   student: {
     id: string;
     student_no: number;
@@ -106,11 +105,14 @@ export default function StudentPlayPage() {
 
   // Active session
   const [session, setSession] = useState<PlaySession | null>(null);
-  const [revealTarget, setRevealTarget] = useState(false);
   const [msgTab, setMsgTab] = useState<"TO_RECEIVER" | "TO_GIVER">("TO_RECEIVER");
   const [msgInput, setMsgInput] = useState("");
   const [msgError, setMsgError] = useState("");
+  const [revealedMsgId, setRevealedMsgId] = useState<string | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingContent, setEditingContent] = useState("");
   const [hintInput, setHintInput] = useState("");
+  const [showMyHint, setShowMyHint] = useState(false);
   const [hintSaved, setHintSaved] = useState(false);
 
   const fetchRoomPublic = useCallback(async () => {
@@ -249,6 +251,30 @@ export default function StudentPlayPage() {
       return;
     }
     setMsgInput("");
+    refreshSession();
+  };
+
+  const handleSaveEditMessage = async (messageId: string) => {
+    setMsgError("");
+    if (!editingContent.trim()) return;
+    const creds = getSavedCreds();
+    const res = await fetch(`/api/play/${encodeURIComponent(joinCode)}/actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...creds,
+        action: "edit_message",
+        messageId,
+        content: editingContent,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsgError(data.error ?? "수정 실패");
+      return;
+    }
+    setEditingMsgId(null);
+    setEditingContent("");
     refreshSession();
   };
 
@@ -453,9 +479,18 @@ export default function StudentPlayPage() {
   const giverRole = session.room.giver_role_name || "마니또";
   const receiverRole = session.room.receiver_role_name || "마니띠";
   const sentMessagesOnly = activeMessages.filter((m) => m.author_role === "ME");
-  const receivedMessagesOnly = activeMessages.filter(
+  const receivedFromReceiverOnly = session.toReceiverMessages.filter(
     (m) => m.author_role === "OTHER"
   );
+  const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const hasSentTodayInTab = sentMessagesOnly.some((m) => {
+    const kst = new Date(Date.parse(m.created_at) + 9 * 60 * 60 * 1000);
+    return kst.toISOString().slice(0, 10) === todayKst;
+  });
+  const composeSpelling = checkKoreanSpelling(msgInput);
+  const editSpelling = checkKoreanSpelling(editingContent);
 
   return (
     <div className="min-h-screen bg-[#faf9f6] pb-16">
@@ -470,9 +505,6 @@ export default function StudentPlayPage() {
               <h1 className="text-lg font-extrabold text-slate-900">
                 {session.student.student_no}번 {session.student.name}
               </h1>
-              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
-                별명: {session.student.nickname}
-              </span>
             </div>
           </div>
 
@@ -508,83 +540,6 @@ export default function StudentPlayPage() {
             </h2>
           </div>
         )}
-
-        {/* Anti-spy Manito Card */}
-        <section className="rounded-3xl border border-indigo-100 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <HeartHandshake className="h-5 w-5 text-indigo-600" />
-              내가 몰래 챙겨줄 {receiverRole}
-            </h2>
-            {session.myReceiver && (
-              <button
-                onMouseDown={() => setRevealTarget(true)}
-                onMouseUp={() => setRevealTarget(false)}
-                onMouseLeave={() => setRevealTarget(false)}
-                onTouchStart={() => setRevealTarget(true)}
-                onTouchEnd={() => setRevealTarget(false)}
-                onClick={() => setRevealTarget((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
-              >
-                {revealTarget ? (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5" /> 가리기
-                  </>
-                ) : (
-                  <>
-                    <Eye className="h-3.5 w-3.5" /> 눌러서 확인
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {!session.myReceiver ? (
-            <div className="mt-4 rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-500">
-              선생님 컴퓨터에서 {receiverRole} 뽑기/배정이 완료되면 여기에서
-              확인할 수 있습니다.
-            </div>
-          ) : revealTarget ? (
-            <div className="mt-4 rounded-2xl bg-indigo-600 p-6 text-center text-white">
-              <p className="text-xs font-semibold text-indigo-200">
-                주변 친구가 보지 않게 조심하세요!
-              </p>
-              <p className="mt-2 text-3xl font-black">
-                {session.myReceiver.student_no}번 {session.myReceiver.name}
-              </p>
-              {session.myReceiver.nickname && (
-                <p className="mt-1 text-sm font-medium text-indigo-100">
-                  별명: {session.myReceiver.nickname}
-                </p>
-              )}
-              {session.myReceiver.profile_hint && (
-                <p className="mt-3 rounded-xl bg-white/15 px-3 py-2 text-xs">
-                  💡 힌트: {session.myReceiver.profile_hint}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="mt-4 rounded-2xl bg-slate-100 p-6 text-center">
-              <EyeOff className="mx-auto h-7 w-7 text-slate-400" />
-              <p className="mt-2 text-sm font-bold text-slate-700">
-                엿보기 방지 중입니다
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                오른쪽 위 <strong>[눌러서 확인]</strong> 버튼을 누르면 이름이
-                표시됩니다.
-              </p>
-            </div>
-          )}
-
-          {/* My Giver Hint if stage >= 1 */}
-          {session.room.hint_stage >= 1 && session.myGiver?.profile_hint && (
-            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-              <span className="font-bold">✨ 1차 힌트 공개!</span> 나를 챙겨주는{" "}
-              {giverRole}({session.myGiver.nickname})의 TMI:{" "}
-              <strong>{session.myGiver.profile_hint}</strong>
-            </div>
-          )}
-        </section>
 
         {/* Anonymous Messaging */}
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -623,98 +578,266 @@ export default function StudentPlayPage() {
           <form onSubmit={handleSendMessage} className="mt-4 flex gap-2">
             <input
               type="text"
+              disabled={hasSentTodayInTab}
               value={msgInput}
               onChange={(e) => setMsgInput(e.target.value)}
               maxLength={300}
               placeholder={
-                msgTab === "TO_RECEIVER"
-                  ? `${session.student.nickname}(으)로 ${receiverRole}에게 쪽지 쓰기...`
-                  : `${session.student.nickname}(으)로 ${giverRole}에게 쪽지 쓰기...`
+                hasSentTodayInTab
+                  ? "오늘의 쪽지를 이미 보냈어요 (하루 1회)"
+                  : msgTab === "TO_RECEIVER"
+                  ? `내가 챙겨주는 ${receiverRole}에게 쪽지 쓰기...`
+                  : `나의 ${giverRole}에게 쪽지 쓰기...`
               }
-              className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+              className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800"
+              disabled={hasSentTodayInTab}
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
               제출
             </button>
           </form>
+
+          {/* Spelling Suggestions for New Message */}
+          {composeSpelling.suggestions.length > 0 && (
+            <div className="mt-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-bold text-amber-900">
+                  <Wand2 className="h-3.5 w-3.5" />
+                  맞춤법 제안이 있어요!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMsgInput(composeSpelling.correctedText)}
+                  className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                >
+                  제안대로 고치기
+                </button>
+              </div>
+              <ul className="mt-1.5 space-y-1 text-amber-800">
+                {composeSpelling.suggestions.map((s, idx) => (
+                  <li key={idx}>
+                    <strong>{s.wrong}</strong> → <strong>{s.correct}</strong> (
+                    {s.reason})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {msgError && (
             <p className="mt-2 text-xs font-medium text-rose-600">{msgError}</p>
           )}
 
-          {/* Sent Messages */}
+          {/* Sent Messages: TO_RECEIVER is hidden until held; TO_GIVER is directly visible */}
           <div className="mt-4 rounded-2xl bg-slate-50 p-4">
             <p className="mb-2 text-xs font-bold text-slate-500">
               내가 보낸 쪽지 ({sentMessagesOnly.length})
+              {msgTab === "TO_RECEIVER" && (
+                <span className="font-normal"> · 누르고 있을 때만 내용이 보입니다</span>
+              )}
             </p>
             {sentMessagesOnly.length === 0 ? (
               <p className="py-3 text-center text-xs text-slate-400">
                 아직 작성해 제출한 쪽지가 없습니다.
               </p>
             ) : (
-              <div className="max-h-40 space-y-2 overflow-y-auto">
-                {sentMessagesOnly.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`rounded-xl px-3.5 py-2 text-sm text-white ${
-                      msgTab === "TO_RECEIVER" ? "bg-indigo-600" : "bg-rose-500"
-                    }`}
-                  >
-                    {m.content}
-                  </div>
-                ))}
+              <div className="space-y-2">
+                {sentMessagesOnly.map((m) => {
+                  const isEditing = editingMsgId === m.id;
+                  const isShown = revealedMsgId === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-slate-200 bg-white p-3"
+                    >
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={editingContent}
+                            onChange={(e) => setEditingContent(e.target.value)}
+                            maxLength={300}
+                            className="w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm focus:outline-none"
+                          />
+                          {editSpelling.suggestions.length > 0 && (
+                            <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-amber-900">
+                                  맞춤법 제안
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingContent(editSpelling.correctedText)
+                                  }
+                                  className="rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white"
+                                >
+                                  제안대로 고치기
+                                </button>
+                              </div>
+                              <ul className="mt-1 space-y-0.5 text-amber-800">
+                                {editSpelling.suggestions.map((s, idx) => (
+                                  <li key={idx}>
+                                    <strong>{s.wrong}</strong> →{" "}
+                                    <strong>{s.correct}</strong> ({s.reason})
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMsgId(null);
+                                setEditingContent("");
+                              }}
+                              className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600"
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEditMessage(m.id)}
+                              className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-bold text-white"
+                            >
+                              수정 저장
+                            </button>
+                          </div>
+                        </div>
+                      ) : msgTab === "TO_GIVER" ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex-1 rounded-lg bg-rose-500 px-3 py-2 text-sm text-white">
+                            {m.content}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMsgId(m.id);
+                              setEditingContent(m.content);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            수정
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onMouseDown={() => setRevealedMsgId(m.id)}
+                            onMouseUp={() => setRevealedMsgId(null)}
+                            onMouseLeave={() => setRevealedMsgId(null)}
+                            onTouchStart={() => setRevealedMsgId(m.id)}
+                            onTouchEnd={() => setRevealedMsgId(null)}
+                            className={`flex-1 select-none rounded-lg px-3 py-2 text-left text-sm transition ${
+                              isShown
+                                ? "bg-indigo-600 text-white"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {isShown ? (
+                              m.content
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                                <Eye className="h-3.5 w-3.5" />
+                                클릭하고 있으면 보낸 쪽지가 보입니다
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMsgId(m.id);
+                              setEditingContent(m.content);
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            수정
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Received Messages (Locked until REVEALED) */}
-          <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
-            <p className="mb-2 text-xs font-bold text-slate-700">
-              내가 받은 쪽지함
-            </p>
-            {!session.canViewReceived ? (
-              <div className="flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5 text-center">
-                <Lock className="h-6 w-6 text-slate-400" />
-                <p className="mt-2 text-xs font-bold text-slate-700">
-                  아직 받은 쪽지를 열어볼 수 없어요
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {giverRole}가 모두 밝혀진 후에 한꺼번에 확인할 수 있습니다!
-                </p>
-              </div>
-            ) : receivedMessagesOnly.length === 0 ? (
-              <p className="py-3 text-center text-xs text-slate-400">
-                받은 쪽지가 없습니다.
+          {/* Received Messages: ONLY from myReceiver (마니띠), never from myGiver (마니또). Hidden until held. */}
+          {msgTab === "TO_RECEIVER" && (
+            <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="mb-2 text-xs font-bold text-slate-700">
+                나의 {receiverRole}로부터 받은 쪽지 ({receivedFromReceiverOnly.length}
+                ) ·{" "}
+                <span className="font-normal text-slate-500">
+                  누르고 있을 때만 내용이 보입니다
+                </span>
               </p>
-            ) : (
-              <div className="max-h-56 space-y-2 overflow-y-auto">
-                {receivedMessagesOnly.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm text-slate-800"
-                  >
-                    <p className="text-[11px] font-bold text-amber-800">
-                      From. {m.author_nickname}
-                    </p>
-                    <p className="mt-0.5">{m.content}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+              {receivedFromReceiverOnly.length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-400">
+                  아직 {receiverRole}로부터 받은 쪽지가 없습니다.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {receivedFromReceiverOnly.map((m) => {
+                    const isShown = revealedMsgId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onMouseDown={() => setRevealedMsgId(m.id)}
+                        onMouseUp={() => setRevealedMsgId(null)}
+                        onMouseLeave={() => setRevealedMsgId(null)}
+                        onTouchStart={() => setRevealedMsgId(m.id)}
+                        onTouchEnd={() => setRevealedMsgId(null)}
+                        className={`w-full select-none rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                          isShown
+                            ? "border-amber-300 bg-amber-50 text-slate-800"
+                            : "border-slate-200 bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {isShown ? (
+                          <div>
+                            <p className="text-[11px] font-bold text-amber-800">
+                              From. {m.author_nickname}
+                            </p>
+                            <p className="mt-0.5">{m.content}</p>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                            <Eye className="h-3.5 w-3.5" />
+                            클릭하고 있으면 {receiverRole}가 보낸 쪽지가 보입니다
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
-        {/* Missions */}
+        {/* Missions (Today's mission only) */}
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <Sparkles className="h-5 w-5 text-amber-500" />
             오늘의 마니또 미션
           </h2>
           <div className="mt-4 space-y-2.5">
-            {session.missions.map((m) => (
+            {session.missions.length === 0 ? (
+              <p className="rounded-2xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+                오늘 진행할 미션이 없습니다.
+              </p>
+            ) : (
+              session.missions.map((m) => (
               <button
                 key={m.id}
                 onClick={() => handleToggleMission(m.id)}
@@ -743,34 +866,62 @@ export default function StudentPlayPage() {
                   <p className="mt-0.5 text-xs text-slate-600">{m.description}</p>
                 </div>
               </button>
-            ))}
+            ))
+            )}
           </div>
         </section>
 
-        {/* My Profile Hint / TMI */}
+        {/* My Profile Hint / TMI (Hidden by default, toggle on click) */}
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-bold text-slate-900">
-            나의 힌트 (좋아하는 것 / TMI)
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            선생님이 힌트를 공개하면 내 {receiverRole}에게 아래 내용이 힌트로 보여져요.
-          </p>
-          <div className="mt-3 flex gap-2">
-            <input
-              type="text"
-              value={hintInput}
-              onChange={(e) => setHintInput(e.target.value)}
-              maxLength={120}
-              placeholder="예: 민트초코 좋아함, 안경 씀, 축구 좋아함"
-              className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-            />
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                나의 힌트 (좋아하는 것 / TMI)
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                선생님이 힌트를 공개하면 내 {receiverRole}에게 아래 내용이 힌트로 보여져요.
+              </p>
+            </div>
             <button
-              onClick={handleSaveHint}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              type="button"
+              onClick={() => setShowMyHint((prev) => !prev)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200"
             >
-              {hintSaved ? "저장됨!" : "저장"}
+              {showMyHint ? (
+                <>
+                  <EyeOff className="h-3.5 w-3.5" /> 가리기
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5" /> 눌러서 확인 · 수정
+                </>
+              )}
             </button>
           </div>
+
+          {!showMyHint ? (
+            <div className="mt-3 rounded-xl bg-slate-100 p-4 text-center text-xs font-semibold text-slate-500">
+              엿보기 방지를 위해 가려져 있습니다. 위 버튼을 누르면 확인·수정할 수
+              있어요.
+            </div>
+          ) : (
+            <div className="mt-3 flex gap-2">
+              <input
+                type="text"
+                value={hintInput}
+                onChange={(e) => setHintInput(e.target.value)}
+                maxLength={120}
+                placeholder="예: 민트초코 좋아함, 안경 씀, 축구 좋아함"
+                className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+              <button
+                onClick={handleSaveHint}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                {hintSaved ? "저장됨!" : "저장"}
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>

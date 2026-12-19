@@ -3,6 +3,31 @@ import { getDb } from "@/lib/db";
 import { authenticateStudent } from "@/lib/student-auth";
 import { validateNickname } from "@/lib/validation";
 
+function getTodayKst(): string {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return kst.toISOString().slice(0, 10);
+}
+
+function isMissionForToday(
+  dayLabel: string,
+  todayKst: string,
+  startAt: string | null
+): boolean {
+  const label = dayLabel.trim();
+  if (label === todayKst) return true;
+
+  let dayNum = 1;
+  if (startAt) {
+    const diffMs = Date.parse(todayKst) - Date.parse(startAt);
+    dayNum = Math.floor(diffMs / 86_400_000) + 1;
+    if (dayNum < 1) return false;
+  }
+
+  const dayRegex = new RegExp(`(?:^|\\b)(?:day\\s*${dayNum}|${dayNum}일차|${dayNum})(?:\\b|$)`, "i");
+  return dayRegex.test(label);
+}
+
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ joinCode: string }> }
@@ -11,7 +36,7 @@ export async function GET(
   const db = getDb();
   const room = db
     .prepare(
-      "SELECT id, title, join_code, status, match_type, round_no, hint_stage, giver_role_name, receiver_role_name, reveal_at FROM rooms WHERE UPPER(join_code) = UPPER(?)"
+      "SELECT id, title, join_code, status, match_type, round_no, hint_stage, giver_role_name, receiver_role_name, start_at, reveal_at FROM rooms WHERE UPPER(join_code) = UPPER(?)"
     )
     .get(joinCode.trim()) as
     | {
@@ -24,6 +49,7 @@ export async function GET(
         hint_stage: number;
         giver_role_name: string;
         receiver_role_name: string;
+        start_at: string | null;
         reveal_at: string | null;
       }
     | undefined;
@@ -168,7 +194,7 @@ export async function POST(
       }
     : null;
 
-  const missions = db
+  const allMissions = db
     .prepare(
       `SELECT mi.id, mi.title, mi.description, mi.day_label,
               CASE WHEN ml.id IS NOT NULL THEN 1 ELSE 0 END AS completed,
@@ -178,12 +204,22 @@ export async function POST(
        WHERE mi.room_id = ?
        ORDER BY mi.created_at ASC`
     )
-    .all(student.id, room.id);
+    .all(student.id, room.id) as Array<{
+    id: string;
+    title: string;
+    description: string;
+    day_label: string;
+    completed: number;
+    memo: string;
+  }>;
 
-  const canViewReceived = room.status === "REVEALED";
+  const todayKst = getTodayKst();
+  const missions = allMissions.filter((m) =>
+    isMissionForToday(m.day_label, todayKst, room.start_at)
+  );
 
-  // Messages strictly separated into 2 channels.
-  // While active, students can only see messages they sent; received messages unlock only after REVEALED.
+  // toReceiverMessages: includes messages I sent to myReceiver AND messages myReceiver sent to me.
+  // toGiverMessages: ONLY includes messages I sent to myGiver (never shows messages received from myGiver).
   const toReceiverMessages = myReceiver
     ? db
         .prepare(
@@ -195,14 +231,17 @@ export async function POST(
            WHERE msg.room_id = ? AND msg.is_deleted = 0
              AND (
                (msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_RECEIVER')
-               ${canViewReceived ? "OR (msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_GIVER')" : ""}
+               OR (msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_GIVER')
              )
            ORDER BY msg.created_at ASC`
         )
         .all(
-          ...(canViewReceived
-            ? [student.id, room.id, student.id, myReceiver.id, myReceiver.id, student.id]
-            : [student.id, room.id, student.id, myReceiver.id])
+          student.id,
+          room.id,
+          student.id,
+          myReceiver.id,
+          myReceiver.id,
+          student.id
         )
     : [];
 
@@ -210,22 +249,15 @@ export async function POST(
     ? db
         .prepare(
           `SELECT msg.id, msg.content, msg.created_at,
-                  CASE WHEN msg.sender_id = ? THEN 'ME' ELSE 'OTHER' END AS author_role,
+                  'ME' AS author_role,
                   COALESCE(s.nickname, '익명') AS author_nickname
            FROM messages msg
            JOIN students s ON s.id = msg.sender_id
            WHERE msg.room_id = ? AND msg.is_deleted = 0
-             AND (
-               (msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_GIVER')
-               ${canViewReceived ? "OR (msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_RECEIVER')" : ""}
-             )
+             AND msg.sender_id = ? AND msg.receiver_id = ? AND msg.direction = 'TO_GIVER'
            ORDER BY msg.created_at ASC`
         )
-        .all(
-          ...(canViewReceived
-            ? [student.id, room.id, student.id, myGiverRow.id, myGiverRow.id, student.id]
-            : [student.id, room.id, student.id, myGiverRow.id])
-        )
+        .all(room.id, student.id, myGiverRow.id)
     : [];
 
   return NextResponse.json({
@@ -238,9 +270,9 @@ export async function POST(
       hint_stage: room.hint_stage,
       giver_role_name: room.giver_role_name || "마니또",
       receiver_role_name: room.receiver_role_name || "마니띠",
+      start_at: room.start_at,
       reveal_at: room.reveal_at,
     },
-    canViewReceived,
     student: {
       id: student.id,
       student_no: student.student_no,
