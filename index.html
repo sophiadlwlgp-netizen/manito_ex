@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>우리 반 마니또 프로그램</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      background: linear-gradient(135deg, #fffbeb 0%, #eef2ff 100%);
+      color: #1e293b;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 24px;
+      padding: 36px 28px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+      text-align: center;
+      border: 1px solid #e2e8f0;
+    }
+    .badge {
+      display: inline-block;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+    h1 {
+      margin: 16px 0 8px;
+      font-size: 26px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    p {
+      margin: 0 0 24px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #475569;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 15px 20px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 700;
+      text-decoration: none;
+      margin-bottom: 10px;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    .btn:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-primary {
+      background: #4f46e5;
+      color: #ffffff;
+    }
+    .btn-secondary {
+      background: #0f172a;
+      color: #ffffff;
+    }
+    .note {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 12px;
+      color: #64748b;
+      text-align: left;
+      line-height: 1.6;
+    }
+    code {
+      background: #e2e8f0;
+      color: #0f172a;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-family: Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">우리 반 비밀 친구 프로젝트</span>
+    <h1>학급 마니또 프로그램</h1>
+    <p id="status-msg">
+      서버가 실행 중이면 아래 버튼을 눌러 바로 입장할 수 있습니다.
+    </p>
+
+    <a class="btn btn-primary" href="http://localhost:3000">
+      마니또 프로그램 열기 (홈)
+    </a>
+    <a class="btn btn-secondary" href="http://localhost:3000/teacher/dashboard">
+      선생님 대시보드 바로가기
+    </a>
+
+    <div class="note">
+      <strong>연결이 안 될 때:</strong><br />
+      프로젝트 폴더에서 터미널(PowerShell)을 열고 아래 명령을 실행한 뒤 다시 눌러 주세요.<br />
+      <code>npm.cmd run start</code>
+    </div>
+  </div>
+
+  <script>
+    // 서버가 켜져 있으면 자동으로 http://localhost:3000 으로 이동
+    fetch("http://localhost:3000/api/rooms", { mode: "no-cors" })
+      .then(function () {
+        document.getElementById("status-msg").textContent =
+          "서버가 확인되어 마니또 프로그램으로 이동합니다...";
+        setTimeout(function () {
+          window.location.href = "http://localhost:3000";
+        }, 400);
+      })
+      .catch(function () {
+        document.getElementById("status-msg").textContent =
+          "현재 서버가 꺼져 있습니다. 아래 안내에 따라 서버를 켠 뒤 버튼을 눌러 주세요.";
+      });
+  </script>
+</body>
+</html>
